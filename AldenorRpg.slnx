@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="AldenorRpg/AldenorRpg.vcxproj" Id="4d930f43-5f2b-4e06-865c-b4535dd6d31e" />
+</Solution>
