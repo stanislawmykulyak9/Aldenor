@@ -87,11 +87,11 @@ int main() {
     questManager.StartQuest(1, player);
 
     float startDoorX = 576.0f;
-    float corridorDoorX = 96.0f;
+    float corridorDoorX = 64.0f;
     
     Room startRoom;
     startRoom.floorMap = {
-        { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+        { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1 },
         { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 },
         { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 },
         { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 },
@@ -104,11 +104,11 @@ int main() {
     startRoom.backWallY = 0.0f;
     startRoom.objects = { &table, &necklace, &cat };
     startRoom.wallColliders = {
-        { 0.0f, 0.0f, startDoorX, 128.0f },
-        { startDoorX + doorW, 0.0f, 768.0f - (startDoorX + doorW), 128.0f },
-        { 0.0f, 0.0f, (float)sideWallW, 512.0f },                
-        { 768.0f - sideWallW, 0.0f, (float)sideWallW, 512.0f },  
-        { 0.0f, 512.0f, 768.0f, (float)bottomWallH }             
+        { 0.0f, -topWallH, startDoorX, 128.0f + topWallH },
+        { startDoorX + doorW, 100.0f, 768.0f - (startDoorX + doorW), 28.0f }, // Collider tylko u podstawy ściany
+        { 0.0f, 0.0f, (float)sideWallW, 512.0f },
+        { 768.0f - sideWallW, 100.0f, (float)sideWallW, 412.0f }, // Otwarta przestrzeń za górną częścią ściany
+        { 0.0f, 512.0f, 768.0f, (float)bottomWallH }
     };
 
 
@@ -121,17 +121,17 @@ int main() {
         { 1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1 },
         { 1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1 },
         { 1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1 },
-        std::vector<int>(24, 1)
+        { 1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 }
     };
     corridorRoom.backWall = LoadRepeatingTexture("assets/sciana.png");
     corridorRoom.backWallY = 0.0f;
     float corridorW = corridorRoom.GetWidth(TILE_SIZE);
     corridorRoom.wallColliders = {
-        { 0.0f, 0.0f, corridorDoorX, 128.0f },
-        { corridorDoorX + doorW, 0.0f, corridorW - (corridorDoorX + doorW), 128.0f },
-        { 0.0f, 0.0f, (float)sideWallW, 512.0f },                   
-        { corridorW - sideWallW, 0.0f, (float)sideWallW, 512.0f },  
-        { 0.0f, 512.0f, corridorW, (float)bottomWallH }             
+        { 0.0f, 0.0f, corridorW, 128.0f }, 
+        { 0.0f, 0.0f, (float)sideWallW, 512.0f },
+        { corridorW - sideWallW, 0.0f, (float)sideWallW, 512.0f },
+        { 0.0f, 512.0f, corridorDoorX, (float)bottomWallH },
+        { corridorDoorX + doorW, 512.0f, corridorW - (corridorDoorX + doorW), (float)bottomWallH }
     };
 
     
@@ -140,14 +140,14 @@ int main() {
 
     startRoom.doors = {
         { { startDoorX, 128.0f, doorW, 20.0f }, &corridorRoom,
-          { corridorDoorX + 28.0f, 165.0f }, false,
+          { 0.0f, 0.0f }, false,
           { startDoorX, 0.0f, doorW, 128.0f } }
     };
 
     corridorRoom.doors = {
-        { { corridorDoorX, 128.0f, doorW, 20.0f }, &startRoom,
-          { startDoorX + 28.0f, 165.0f }, false,
-          { corridorDoorX, 0.0f, doorW, 128.0f } }
+        { { 192.0f, 128.0f, doorW, 20.0f }, nullptr,
+          { 0.0f, 0.0f }, true,
+          { 192.0f, 0.0f, doorW, 128.0f } }
     };
 
     Room* currentRoom = &startRoom;
@@ -166,29 +166,44 @@ int main() {
         float dt = GetFrameTime();
         if (IsKeyPressed(KEY_F1)) debugMode = !debugMode;
 
-        currentRoom->Update(dt);
-        player.Update(dt, currentRoom->GetColliders());
+        for (Room* room : worldRooms) {
+            room->Update(dt);
+        }
+
+        std::vector<Rectangle> allColliders;
+        for (const Room* room : worldRooms) {
+            auto roomCols = room->GetColliders();
+            allColliders.insert(allColliders.end(), roomCols.begin(), roomCols.end());
+        }
+
+        player.Update(dt, allColliders);
         questManager.Update(dt);
-
         UpdateMusicStream(backgroundMusic);
-        
-        for (Door& door : currentRoom->doors) {
-            Rectangle playerCollider = player.GetCollider();
 
-            if (door.state == DoorState::Closed &&
-                !door.requireKey &&
-                IsKeyPressed(KEY_E) &&
-                CheckCollisionRecs(playerCollider, door.trigger)) {
-                door.state = DoorState::Opening;
+        Rectangle playerCollider = player.GetCollider();
+        for (Room* room : worldRooms) {
+            for (Door& door : room->doors) {
+                Rectangle worldTrigger = {
+                    room->worldOrigin.x + door.trigger.x,
+                    room->worldOrigin.y + door.trigger.y,
+                    door.trigger.width,
+                    door.trigger.height
+                };
+
+                if (door.state == DoorState::Closed &&
+                    !door.requireKey &&
+                    IsKeyPressed(KEY_E) &&
+                    CheckCollisionRecs(playerCollider, worldTrigger)) {
+                    door.state = DoorState::Open;
+                }
             }
+        }
 
-            playerCollider = player.GetCollider();
-            bool crossedDoor =
-                playerCollider.y + playerCollider.height < door.opening.y;
-
-            if (door.openAmount > 0.0f && crossedDoor && door.targetRoom) {
-                currentRoom = door.targetRoom;
-                player.position = door.spawnPos;
+        Vector2 pCenter = { playerCollider.x + playerCollider.width * 0.5f, playerCollider.y + playerCollider.height * 0.5f };
+        for (Room* room : worldRooms) {
+            Rectangle roomBounds = { room->worldOrigin.x, room->worldOrigin.y, room->GetWidth(TILE_SIZE), room->GetHeight(TILE_SIZE) };
+            if (CheckCollisionPointRec(pCenter, roomBounds)) {
+                currentRoom = room;
                 break;
             }
         }
@@ -211,7 +226,9 @@ int main() {
 
         std::vector<Entity*> renderList;
         if (player.active) renderList.push_back(&player);
-        currentRoom->CollectEntities(renderList);
+        for (const Room* room : worldRooms) {
+            room->CollectEntities(renderList);
+        }
 
         std::sort(renderList.begin(), renderList.end(), [](const Entity* a, const Entity* b) {
             return a->GetSortY() < b->GetSortY();
@@ -245,86 +262,71 @@ int main() {
             const float wallY = room->worldOrigin.y + room->backWallY;
             const float backH = room->backWall.height * scale;
 
-            const Door* northDoor = nullptr;
+            // Wycinamy dziurę w tylnej ścianie i górnym murze tylko dla drzwi prowadzących do innego pokoju
+            const Door* northPassage = nullptr;
             for (const Door& door : room->doors) {
-                if (door.side == DoorSide::North) {
-                    northDoor = &door;
+                if (door.side == DoorSide::North && door.targetRoom != nullptr) {
+                    northPassage = &door;
                     break;
                 }
             }
 
             if (room->backWall.id > 0) {
-                if (northDoor) {
-                    const float leftW = northDoor->opening.x;
-                    const float rightX = northDoor->opening.x + northDoor->opening.width;
+                if (northPassage) {
+                    const float leftW = northPassage->opening.x;
+                    const float rightX = northPassage->opening.x + northPassage->opening.width;
                     const float rightW = drawRoomW - rightX;
 
                     if (leftW > 0.0f) {
-                        Rectangle src = {
-                            0.0f, 0.0f, leftW / scale,
-                            (float)room->backWall.height
-                        };
-                        Rectangle dst = {
-                            originX, wallY, leftW, backH
-                        };
-                        DrawTexturePro(room->backWall, src, dst, { 0.0f, 0.0f }, 0.0f, WHITE);
+                        DrawTexturePro(room->backWall, { 0.0f, 0.0f, leftW / scale, (float)room->backWall.height },
+                            { originX, wallY, leftW, backH }, { 0.0f, 0.0f }, 0.0f, WHITE);
                     }
-
                     if (rightW > 0.0f) {
-                        Rectangle src = {
-                            rightX / scale, 0.0f, rightW / scale,
-                            (float)room->backWall.height
-                        };
-                        Rectangle dst = {
-                            originX + rightX, wallY, rightW, backH
-                        };
-                        DrawTexturePro(room->backWall, src, dst, { 0.0f, 0.0f }, 0.0f, WHITE);
+                        DrawTexturePro(room->backWall, { rightX / scale, 0.0f, rightW / scale, (float)room->backWall.height },
+                            { originX + rightX, wallY, rightW, backH }, { 0.0f, 0.0f }, 0.0f, WHITE);
                     }
                 }
                 else {
-                    Rectangle src = {
-                        0.0f, 0.0f, drawRoomW / scale,
-                        (float)room->backWall.height
-                    };
-                    Rectangle dst = {
-                        originX, wallY, drawRoomW, backH
-                    };
-                    DrawTexturePro(room->backWall, src, dst, { 0.0f, 0.0f }, 0.0f, WHITE);
+                    DrawTexturePro(room->backWall, { 0.0f, 0.0f, drawRoomW / scale, (float)room->backWall.height },
+                        { originX, wallY, drawRoomW, backH }, { 0.0f, 0.0f }, 0.0f, WHITE);
                 }
             }
 
-            // Drzwi północne każdego obszaru
+            // Rysujemy tylko ZAMKNIĘTE drzwi (po otwarciu znikają razem z colliderem, bez kurczenia)
             for (const Door& door : room->doors) {
-                if (door.side != DoorSide::North || doorTex.id <= 0) continue;
+                if (door.side != DoorSide::North || doorTex.id <= 0 || door.state == DoorState::Open) continue;
 
-                const float visibleDoorW = door.trigger.width * (1.0f - door.openAmount);
-                if (visibleDoorW <= 0.5f) continue;
-
-                Rectangle srcDoor = {
-                    0.0f, 0.0f, (float)doorTex.width, (float)doorTex.height
-                };
+                Rectangle srcDoor = { 0.0f, 0.0f, (float)doorTex.width, (float)doorTex.height };
                 Rectangle dstDoor = {
                     originX + door.trigger.x,
                     room->worldOrigin.y + door.trigger.y - doorH,
-                    visibleDoorW,
+                    door.trigger.width,
                     doorH
                 };
                 DrawTexturePro(doorTex, srcDoor, dstDoor, { 0.0f, 0.0f }, 0.0f, WHITE);
             }
 
-            // Górny przekrój muru
+            // Górny przekrój muru (również z przerwą w miejscu otwartego przejścia!)
             if (topWall.id > 0) {
-                const float innerRoomW = drawRoomW - 2.0f * sideWallW;
-                Rectangle srcTop = {
-                    0.0f, 0.0f, innerRoomW / scale, (float)topWall.height
-                };
-                Rectangle dstTop = {
-                    originX + sideWallW,
-                    room->worldOrigin.y - topWallH,
-                    innerRoomW,
-                    topWallH
-                };
-                DrawTexturePro(topWall, srcTop, dstTop, { 0.0f, 0.0f }, 0.0f, WHITE);
+                if (northPassage) {
+                    const float leftW = northPassage->opening.x - sideWallW;
+                    const float rightX = northPassage->opening.x + northPassage->opening.width;
+                    const float rightW = (drawRoomW - sideWallW) - rightX;
+
+                    if (leftW > 0.0f) {
+                        DrawTexturePro(topWall, { 0.0f, 0.0f, leftW / scale, (float)topWall.height },
+                            { originX + sideWallW, room->worldOrigin.y - topWallH, leftW, topWallH }, { 0.0f, 0.0f }, 0.0f, WHITE);
+                    }
+                    if (rightW > 0.0f) {
+                        DrawTexturePro(topWall, { 0.0f, 0.0f, rightW / scale, (float)topWall.height },
+                            { originX + rightX, room->worldOrigin.y - topWallH, rightW, topWallH }, { 0.0f, 0.0f }, 0.0f, WHITE);
+                    }
+                }
+                else {
+                    const float innerRoomW = drawRoomW - 2.0f * sideWallW;
+                    DrawTexturePro(topWall, { 0.0f, 0.0f, innerRoomW / scale, (float)topWall.height },
+                        { originX + sideWallW, room->worldOrigin.y - topWallH, innerRoomW, topWallH }, { 0.0f, 0.0f }, 0.0f, WHITE);
+                }
             }
         }
 
@@ -344,44 +346,117 @@ int main() {
         DrawEllipse((int)(pCol.x + pCol.width * 0.5f), (int)(pCol.y + pCol.height - 2.0f), 18, 7, Fade(BLACK, 0.35f));
 
         // 3. Postac i meble (Y-Sort)
+        auto drawStartRoomWallOverlay = [&]() {
+            const float startW = startRoom.GetWidth(TILE_SIZE);
+            const float backH = startRoom.backWall.height * scale;
+            const float headerH = backH - doorH; // Brakujące 16px ściany nad drzwiami (128 - 112)
+
+            // 1. Pasek ściany bezpośrednio nad drzwiami
+            if (startRoom.backWall.id > 0 && headerH > 0.0f) {
+                DrawTexturePro(
+                    startRoom.backWall,
+                    { startDoorX / scale, 0.0f, doorW / scale, headerH / scale },
+                    { startDoorX, 0.0f, doorW, headerH },
+                    { 0.0f, 0.0f }, 0.0f, WHITE
+                );
+            }
+
+            // 2. Ściana na prawo od drzwi (zakrywa gracza, gdy ten stoi w korytarzu za nią)
+            const float partX = startDoorX + doorW;
+            const float partW = startW - partX;
+            if (startRoom.backWall.id > 0 && partW > 0.0f) {
+                DrawTexturePro(
+                    startRoom.backWall,
+                    { partX / scale, 0.0f, partW / scale, (float)startRoom.backWall.height },
+                    { partX, 0.0f, partW, backH },
+                    { 0.0f, 0.0f }, 0.0f, WHITE
+                );
+            }
+
+            // 3. Górny mur (topWall) nad przejściem oraz nad prawą ścianą
+            if (topWall.id > 0) {
+                const float topSpanW = (startW - sideWallW) - startDoorX;
+                if (topSpanW > 0.0f) {
+                    DrawTexturePro(
+                        topWall,
+                        { 0.0f, 0.0f, topSpanW / scale, (float)topWall.height },
+                        { startDoorX, -topWallH, topSpanW, topWallH },
+                        { 0.0f, 0.0f }, 0.0f, WHITE
+                    );
+                }
+            }
+            };
+
+        // 3. Postac i meble (Y-Sort)
+        bool wallOverlayDrawn = false;
+        const float wallSortY = 128.0f;
+
         for (const Entity* e : renderList) {
+            if (!wallOverlayDrawn && e->GetSortY() >= wallSortY) {
+                drawStartRoomWallOverlay();
+                wallOverlayDrawn = true;
+            }
             if (e == &cat) {
                 DrawEllipse((int)(catX + catW * 0.5f), (int)(catY + catH - 4.0f), 14, 5, Fade(BLACK, 0.35f));
             }
             e->Draw();
         }
-
-        // 4. Boczne i dolna sciana (rysowane nad postacia)
-        float totalFrameH = roomH + topWallH + bottomWallH;
-        if (sideWall.id > 0) {
-            Rectangle srcLeft = { 0.0f, 0.0f, (float)sideWall.width, (float)sideWall.height };
-            Rectangle dstLeft = { 0.0f, -topWallH, (float)sideWallW, totalFrameH };
-            DrawTexturePro(sideWall, srcLeft, dstLeft, { 0.0f, 0.0f }, 0.0f, WHITE);
-
-            Rectangle srcRight = { 0.0f, 0.0f, -(float)sideWall.width, (float)sideWall.height };
-            Rectangle dstRight = { roomW - sideWallW, -topWallH, (float)sideWallW, totalFrameH };
-            DrawTexturePro(sideWall, srcRight, dstRight, { 0.0f, 0.0f }, 0.0f, WHITE);
+        if (!wallOverlayDrawn) {
+            drawStartRoomWallOverlay();
         }
+        // 4. Boczne i dolne sciany dla wszystkich pokoi
+        for (const Room* room : worldRooms) {
+            float rW = room->GetWidth(TILE_SIZE);
+            float rH = room->GetHeight(TILE_SIZE);
+            float rInnerW = rW - 2.0f * sideWallW;
+            float totalFrameH = rH + topWallH + bottomWallH;
+            float ox = room->worldOrigin.x;
+            float oy = room->worldOrigin.y;
 
-        // Dolny mur zamykajacy pokoj
-        if (topWall.id > 0) {
-            Rectangle srcBot = { 0.0f, 0.0f, innerW / scale, -(float)topWall.height };
-            Rectangle dstBot = { (float)sideWallW, roomH, innerW, (float)bottomWallH };
-            DrawTexturePro(topWall, srcBot, dstBot, { 0.0f, 0.0f }, 0.0f, WHITE);
-            DrawRectangle(sideWallW, (int)roomH, (int)innerW, 4, Color{ 120, 118, 113, 255 });
+            if (sideWall.id > 0) {
+                // Lewa ściana korytarza zatrzymuje się na górnym murze pokoju startowego
+                float leftWallH = (room == &corridorRoom) ? (-oy + topWallH) : totalFrameH;
+                Rectangle srcLeft = { 0.0f, 0.0f, (float)sideWall.width, (float)sideWall.height };
+                Rectangle dstLeft = { ox, oy - topWallH, (float)sideWallW, leftWallH };
+                DrawTexturePro(sideWall, srcLeft, dstLeft, { 0.0f, 0.0f }, 0.0f, WHITE);
+
+                Rectangle srcRight = { 0.0f, 0.0f, -(float)sideWall.width, (float)sideWall.height };
+                Rectangle dstRight = { ox + rW - sideWallW, oy - topWallH, (float)sideWallW, totalFrameH };
+                DrawTexturePro(sideWall, srcRight, dstRight, { 0.0f, 0.0f }, 0.0f, WHITE);
+            }
+
+            if (topWall.id > 0) {
+                if (room == &corridorRoom) {
+                    // Dolny mur korytarza rysujemy dopiero na prawo od pokoju startowego (x >= 768)
+                    float rightStart = startRoom.GetWidth(TILE_SIZE) - ox;
+                    float rightW = (rW - sideWallW) - rightStart;
+
+                    if (rightW > 0.0f) {
+                        DrawTexturePro(topWall, { 0.0f, 0.0f, rightW / scale, -(float)topWall.height },
+                            { ox + rightStart, oy + rH, rightW, (float)bottomWallH }, { 0.0f, 0.0f }, 0.0f, WHITE);
+                    }
+                }
+                else {
+                    Rectangle srcBot = { 0.0f, 0.0f, rInnerW / scale, -(float)topWall.height };
+                    Rectangle dstBot = { ox + sideWallW, oy + rH, rInnerW, (float)bottomWallH };
+                    DrawTexturePro(topWall, srcBot, dstBot, { 0.0f, 0.0f }, 0.0f, WHITE);
+                    DrawRectangle((int)(ox + sideWallW), (int)(oy + rH), (int)rInnerW, 4, Color{ 120, 118, 113, 255 });
+                }
+            }
         }
 
         // 5. Podglad debugowania pod F1
         if (debugMode) {
-            for (const Rectangle& wallCol : currentRoom->wallColliders) {
-                DrawRectangleLinesEx(wallCol, 2.0f, BLUE);
-            }
-            for (const Door& door : currentRoom->doors) {
-                DrawRectangleLinesEx(door.trigger, 2.0f, GREEN);
+            for (const Room* room : worldRooms) {
+                for (const Rectangle& wallCol : room->wallColliders) {
+                    DrawRectangleLinesEx({ room->worldOrigin.x + wallCol.x, room->worldOrigin.y + wallCol.y, wallCol.width, wallCol.height }, 2.0f, BLUE);
+                }
+                for (const Door& door : room->doors) {
+                    DrawRectangleLinesEx({ room->worldOrigin.x + door.trigger.x, room->worldOrigin.y + door.trigger.y, door.trigger.width, door.trigger.height }, 2.0f, GREEN);
+                }
             }
             for (const Entity* e : renderList) {
                 if (e->hasCollision) DrawRectangleLinesEx(e->GetCollider(), 2.0f, RED);
-                DrawLine(0, (int)e->GetSortY(), (int)roomW, (int)e->GetSortY(), YELLOW);
             }
         }
 

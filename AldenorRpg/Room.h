@@ -15,9 +15,7 @@ enum class DoorSide {
 
 enum class DoorState {
     Locked,
-    Closed,
-    Opening,
-    Closing,
+    Closed, 
     Open
 };
 
@@ -28,12 +26,9 @@ struct Door {
     Vector2 spawnPos = { 0, 0 };   
 
     bool requireKey = false;   
-
     Rectangle opening = { 0.0f,0.0f,0.0f,0.0f };
 
-    DoorState state = DoorState::Closed;
-    float openAmount = 0.0f;
-    float animationSpeed = 2.5f;
+    DoorState state = DoorState::Closed;    
     DoorSide side = DoorSide::North;
 };
 
@@ -60,42 +55,31 @@ struct Room {
                 obj->Update(dt);
             }
         }
-
-        for (Door& door : doors) {
-            if (door.state == DoorState::Opening) {
-                door.openAmount += dt * door.animationSpeed;
-
-                if (door.openAmount >= 1.0f) {
-                    door.openAmount = 1.0f;
-                    door.state = DoorState::Open;
-                }
-            }
-            else if (door.state == DoorState::Closing) {
-                door.openAmount -= dt * door.animationSpeed;
-
-                if (door.openAmount <= 0.0f) {
-                    door.openAmount = 0.0f;
-                    door.state = DoorState::Closed;
-                }
-            }
-        }
     }
 
     std::vector<Rectangle> GetColliders() const {
-        std::vector<Rectangle> result = wallColliders;
+        std::vector<Rectangle> result;
+
+        for (const Rectangle& wall : wallColliders) {
+            result.push_back({
+                worldOrigin.x + wall.x,
+                worldOrigin.y + wall.y,
+                wall.width,
+                wall.height
+                });
+        }
 
         for (const Door& door : doors) {
-            float blockedWidth = door.opening.width * (1.0f - door.openAmount);
-
-            if (blockedWidth > 0 && door.opening.height > 0) {
+            if (door.state != DoorState::Open && door.opening.width > 0 && door.opening.height > 0) {
                 result.push_back({
-                        door.opening.x,
-                        door.opening.y,
-                        blockedWidth,
-                        door.opening.height
+                    worldOrigin.x + door.opening.x,
+                    worldOrigin.y + door.opening.y,
+                    door.opening.width,
+                    door.opening.height
                     });
             }
         }
+
         for (const Entity* obj : objects) {
             if (obj && obj->active && obj->hasCollision) {
                 result.push_back(obj->GetCollider());

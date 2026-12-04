@@ -35,9 +35,6 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="packages.config" />
-  </ItemGroup>
-  <ItemGroup>
     <ClInclude Include="Player.h">
       <Filter>Pliki źródłowe</Filter>
     </ClInclude>
@@ -68,5 +65,8 @@
     <ClInclude Include="Npc.h">
       <Filter>Pliki źródłowe</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
   </ItemGroup>
 </Project>
