@@ -1,10 +1,13 @@
 #include "raylib.h"
 #include "Player.h"
+#include "Npc.h"
 #include "WorldObject.h"
 #include "Room.h"
 #include "Utils.h"
 #include "QuestManager.h"
 #include "QuestData.h"
+#include "DialogueManager.h"
+#include "DialogueData.h"
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -44,6 +47,7 @@ int main() {
     float doorH = (doorTex.id > 0) ? (doorTex.height * 4.0f) : 112.0f;
 
     Player player("assets/spritesheet.png", { 110.0f, 200.0f });
+    Npc villager("assets/bombert.png", { 514.0f, 262.0f }, 96.0f, 144.0f, "Mieszkaniec");
 
     const int tableW = 160;
     const int tableH = 140;
@@ -63,8 +67,7 @@ int main() {
     float catX = tableX + 20.0f;
     float catY = tableY + 48.0f - catH;
     float catSortY = (tableY + tableSortY) - catY + 0.2f;
-    
-    
+
     WorldObject table(
         "assets/table.png",
         tableW, tableH,
@@ -86,9 +89,13 @@ int main() {
     InitQuest(questManager);
     questManager.StartQuest(1, player);
 
+    DialogueManager dialogueManager;
+    dialogueManager.LoadAssets("assets/dialogue-icons.png");
+    InitDialogues(dialogueManager);
+
     float startDoorX = 576.0f;
     float corridorDoorX = 64.0f;
-    
+
     Room startRoom;
     startRoom.floorMap = {
         { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1 },
@@ -102,15 +109,14 @@ int main() {
     };
     startRoom.backWall = LoadRepeatingTexture("assets/sciana.png");
     startRoom.backWallY = 0.0f;
-    startRoom.objects = { &table, &necklace, &cat };
+    startRoom.objects = { &table, &necklace, &cat, &villager };
     startRoom.wallColliders = {
         { 0.0f, -topWallH, startDoorX, 128.0f + topWallH },
-        { startDoorX + doorW, 100.0f, 768.0f - (startDoorX + doorW), 28.0f }, // Collider tylko u podstawy ściany
+        { startDoorX + doorW, 100.0f, 768.0f - (startDoorX + doorW), 28.0f },
         { 0.0f, 0.0f, (float)sideWallW, 512.0f },
-        { 768.0f - sideWallW, 100.0f, (float)sideWallW, 412.0f }, // Otwarta przestrzeń za górną częścią ściany
+        { 768.0f - sideWallW, 100.0f, (float)sideWallW, 412.0f },
         { 0.0f, 512.0f, 768.0f, (float)bottomWallH }
     };
-
 
     Room corridorRoom;
     corridorRoom.floorMap = {
@@ -127,14 +133,13 @@ int main() {
     corridorRoom.backWallY = 0.0f;
     float corridorW = corridorRoom.GetWidth(TILE_SIZE);
     corridorRoom.wallColliders = {
-        { 0.0f, 0.0f, corridorW, 128.0f }, 
+        { 0.0f, 0.0f, corridorW, 128.0f },
         { 0.0f, 0.0f, (float)sideWallW, 512.0f },
         { corridorW - sideWallW, 0.0f, (float)sideWallW, 512.0f },
         { 0.0f, 512.0f, corridorDoorX, (float)bottomWallH },
         { corridorDoorX + doorW, 512.0f, corridorW - (corridorDoorX + doorW), (float)bottomWallH }
     };
 
-    
     startRoom.worldOrigin = { 0.0f, 0.0f };
     corridorRoom.worldOrigin = { startDoorX - corridorDoorX, 128.0f - 512.0f };
 
@@ -176,25 +181,34 @@ int main() {
             allColliders.insert(allColliders.end(), roomCols.begin(), roomCols.end());
         }
 
-        player.Update(dt, allColliders);
+        // Ruch gracza zablokowany podczas aktywnego dialogu
+        if (!dialogueManager.IsActive()) {
+            player.Update(dt, allColliders);
+        }
+
         questManager.Update(dt);
+        dialogueManager.Update(dt, player, questManager);
         UpdateMusicStream(backgroundMusic);
 
         Rectangle playerCollider = player.GetCollider();
-        for (Room* room : worldRooms) {
-            for (Door& door : room->doors) {
-                Rectangle worldTrigger = {
-                    room->worldOrigin.x + door.trigger.x,
-                    room->worldOrigin.y + door.trigger.y,
-                    door.trigger.width,
-                    door.trigger.height
-                };
 
-                if (door.state == DoorState::Closed &&
-                    !door.requireKey &&
-                    IsKeyPressed(KEY_E) &&
-                    CheckCollisionRecs(playerCollider, worldTrigger)) {
-                    door.state = DoorState::Open;
+        // Otwieranie drzwi tylko poza dialogiem
+        if (!dialogueManager.IsActive()) {
+            for (Room* room : worldRooms) {
+                for (Door& door : room->doors) {
+                    Rectangle worldTrigger = {
+                        room->worldOrigin.x + door.trigger.x,
+                        room->worldOrigin.y + door.trigger.y,
+                        door.trigger.width,
+                        door.trigger.height
+                    };
+
+                    if (door.state == DoorState::Closed &&
+                        !door.requireKey &&
+                        IsKeyPressed(KEY_E) &&
+                        CheckCollisionRecs(playerCollider, worldTrigger)) {
+                        door.state = DoorState::Open;
+                    }
                 }
             }
         }
@@ -208,9 +222,16 @@ int main() {
             }
         }
 
-        camera.target = { roundf(player.position.x + 20.0f), roundf(player.position.y + 20.0f) };
+        // Kinowa kamera (zblizenie podczas rozmowy, powrot do gracza po zakonczeniu)
+        Vector2 defaultCamTarget = { roundf(player.position.x + 20.0f), roundf(player.position.y + 20.0f) };
+        dialogueManager.ApplyCamera(camera, defaultCamTarget, dt);
 
-        bool canInteract = (currentRoom == &startRoom) && necklace.active && CheckCollisionRecs(player.GetCollider(), interactZone);
+        // Podnoszenie amuletu ze stolu
+        bool canInteract = !dialogueManager.IsActive() &&
+            (currentRoom == &startRoom) &&
+            necklace.active &&
+            CheckCollisionRecs(player.GetCollider(), interactZone);
+
         if (canInteract && IsKeyPressed(KEY_E)) {
             necklace.active = false;
 
@@ -222,6 +243,21 @@ int main() {
             player.inventory.AddItem(amulet);
 
             questManager.TriggerEvent("pickup_necklace", player);
+        }
+
+        // Interakcja z mieszkancem
+        Rectangle villagerTalkZone = villager.GetCollider();
+        villagerTalkZone.x -= 24.0f;
+        villagerTalkZone.y -= 24.0f;
+        villagerTalkZone.width += 48.0f;
+        villagerTalkZone.height += 48.0f;
+
+        const bool canTalkToVillager = !dialogueManager.IsActive() &&
+            (currentRoom == &startRoom) &&
+            CheckCollisionRecs(player.GetCollider(), villagerTalkZone);
+
+        if (canTalkToVillager && IsKeyPressed(KEY_E)) {
+            dialogueManager.StartDialogue(1, player.position, villager.position, player, questManager);
         }
 
         std::vector<Entity*> renderList;
@@ -238,9 +274,6 @@ int main() {
         ClearBackground(BLACK);
         BeginMode2D(camera);
 
-        float roomW = currentRoom->GetWidth(TILE_SIZE);
-        float roomH = currentRoom->GetHeight(TILE_SIZE);
-        float innerW = roomW - 2.0f * sideWallW;
         float scale = 4.0f;
 
         // 1. Podloga
@@ -256,13 +289,13 @@ int main() {
             }
         }
 
+        // 2. Tylne sciany, drzwi i gorne mury
         for (const Room* room : worldRooms) {
             const float drawRoomW = room->GetWidth(TILE_SIZE);
             const float originX = room->worldOrigin.x;
             const float wallY = room->worldOrigin.y + room->backWallY;
             const float backH = room->backWall.height * scale;
 
-            // Wycinamy dziurę w tylnej ścianie i górnym murze tylko dla drzwi prowadzących do innego pokoju
             const Door* northPassage = nullptr;
             for (const Door& door : room->doors) {
                 if (door.side == DoorSide::North && door.targetRoom != nullptr) {
@@ -292,7 +325,6 @@ int main() {
                 }
             }
 
-            // Rysujemy tylko ZAMKNIĘTE drzwi (po otwarciu znikają razem z colliderem, bez kurczenia)
             for (const Door& door : room->doors) {
                 if (door.side != DoorSide::North || doorTex.id <= 0 || door.state == DoorState::Open) continue;
 
@@ -306,7 +338,6 @@ int main() {
                 DrawTexturePro(doorTex, srcDoor, dstDoor, { 0.0f, 0.0f }, 0.0f, WHITE);
             }
 
-            // Górny przekrój muru (również z przerwą w miejscu otwartego przejścia!)
             if (topWall.id > 0) {
                 if (northPassage) {
                     const float leftW = northPassage->opening.x - sideWallW;
@@ -333,7 +364,6 @@ int main() {
         // Cienie kontaktowe pod stolem i butami postaci
         if (currentRoom == &startRoom) {
             Rectangle tableCol = table.GetCollider();
-
             DrawRectangle(
                 (int)tableCol.x + 8,
                 (int)tableCol.y + 12,
@@ -345,13 +375,12 @@ int main() {
         Rectangle pCol = player.GetCollider();
         DrawEllipse((int)(pCol.x + pCol.width * 0.5f), (int)(pCol.y + pCol.height - 2.0f), 18, 7, Fade(BLACK, 0.35f));
 
-        // 3. Postac i meble (Y-Sort)
+        // 3. Postac, NPC i meble (Y-Sort + nakladka sciany startRoom)
         auto drawStartRoomWallOverlay = [&]() {
             const float startW = startRoom.GetWidth(TILE_SIZE);
             const float backH = startRoom.backWall.height * scale;
-            const float headerH = backH - doorH; // Brakujące 16px ściany nad drzwiami (128 - 112)
+            const float headerH = backH - doorH;
 
-            // 1. Pasek ściany bezpośrednio nad drzwiami
             if (startRoom.backWall.id > 0 && headerH > 0.0f) {
                 DrawTexturePro(
                     startRoom.backWall,
@@ -361,7 +390,6 @@ int main() {
                 );
             }
 
-            // 2. Ściana na prawo od drzwi (zakrywa gracza, gdy ten stoi w korytarzu za nią)
             const float partX = startDoorX + doorW;
             const float partW = startW - partX;
             if (startRoom.backWall.id > 0 && partW > 0.0f) {
@@ -373,7 +401,6 @@ int main() {
                 );
             }
 
-            // 3. Górny mur (topWall) nad przejściem oraz nad prawą ścianą
             if (topWall.id > 0) {
                 const float topSpanW = (startW - sideWallW) - startDoorX;
                 if (topSpanW > 0.0f) {
@@ -387,7 +414,6 @@ int main() {
             }
             };
 
-        // 3. Postac i meble (Y-Sort)
         bool wallOverlayDrawn = false;
         const float wallSortY = 128.0f;
 
@@ -404,6 +430,7 @@ int main() {
         if (!wallOverlayDrawn) {
             drawStartRoomWallOverlay();
         }
+
         // 4. Boczne i dolne sciany dla wszystkich pokoi
         for (const Room* room : worldRooms) {
             float rW = room->GetWidth(TILE_SIZE);
@@ -414,7 +441,6 @@ int main() {
             float oy = room->worldOrigin.y;
 
             if (sideWall.id > 0) {
-                // Lewa ściana korytarza zatrzymuje się na górnym murze pokoju startowego
                 float leftWallH = (room == &corridorRoom) ? (-oy + topWallH) : totalFrameH;
                 Rectangle srcLeft = { 0.0f, 0.0f, (float)sideWall.width, (float)sideWall.height };
                 Rectangle dstLeft = { ox, oy - topWallH, (float)sideWallW, leftWallH };
@@ -427,7 +453,6 @@ int main() {
 
             if (topWall.id > 0) {
                 if (room == &corridorRoom) {
-                    // Dolny mur korytarza rysujemy dopiero na prawo od pokoju startowego (x >= 768)
                     float rightStart = startRoom.GetWidth(TILE_SIZE) - ox;
                     float rightW = (rW - sideWallW) - rightStart;
 
@@ -462,8 +487,16 @@ int main() {
 
         EndMode2D();
 
-        // 6. HUD zadan
-        questManager.drawHUD();
+        // 6. UI (prompt interakcji, HUD zadan oraz kinowe dialogi)
+        if (canTalkToVillager) {
+            dialogueManager.DrawPrompt("E: Porozmawiaj z mieszkancem", DialogueIcon::Talk);
+        }
+
+        if (!dialogueManager.IsActive()) {
+            questManager.drawHUD();
+        }
+
+        dialogueManager.Draw();
 
         EndDrawing();
     }
@@ -472,6 +505,7 @@ int main() {
     UnloadMusicStream(backgroundMusic);
     CloseAudioDevice();
 
+    dialogueManager.Unload();
     player.Unload();
     startRoom.Unload();
     corridorRoom.Unload();

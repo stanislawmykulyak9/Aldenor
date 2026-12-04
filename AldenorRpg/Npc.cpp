@@ -1,4 +1,5 @@
 #include "Npc.h"
+#include "Utils.h"
 
 Npc::Npc(
     const char* texturePath,
@@ -12,8 +13,7 @@ Npc::Npc(
     height = drawHeight;
     name = npcName;
 
-    texture = LoadTexture(texturePath);
-    SetTextureFilter(texture, TEXTURE_FILTER_POINT);
+    texture = LoadGameTexture(texturePath);
 
     collider = {
         position.x + width * 0.25f,
