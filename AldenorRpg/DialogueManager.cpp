@@ -200,7 +200,7 @@ void DialogueManager::ApplyCamera(Camera2D& camera, Vector2 defaultTarget, float
     }
 }
 
-void DialogueManager::DrawPrompt(const std::string& promptText, DialogueIcon icon) const {
+void DialogueManager::  DrawPrompt(const std::string& promptText, DialogueIcon icon) const {
     if (active) return;
 
     const int fontSize = 20;

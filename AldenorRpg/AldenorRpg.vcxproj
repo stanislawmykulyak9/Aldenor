@@ -143,6 +143,7 @@
     <ClCompile Include="Inventory.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Npc.cpp" />
+    <ClCompile Include="Orc.cpp" />
     <ClCompile Include="Player.cpp" />
     <ClCompile Include="QuestManager.cpp" />
     <ClCompile Include="WorldObject.cpp" />
@@ -153,12 +154,14 @@
     <ClInclude Include="DialogueManager.h" />
     <ClInclude Include="Entity.h" />
     <ClInclude Include="Npc.h" />
+    <ClInclude Include="Orc.h" />
     <ClInclude Include="QuestData.h" />
     <ClInclude Include="QuestManager.h" />
     <ClInclude Include="Room.h" />
     <ClInclude Include="Utils.h" />
     <ClInclude Include="Inventory.h" />
     <ClInclude Include="Player.h" />
+    <ClInclude Include="WorldDrop.h" />
     <ClInclude Include="WorldObject.h" />
   </ItemGroup>
   <ItemGroup>

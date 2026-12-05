@@ -1,7 +1,9 @@
 #include "raylib.h"
 #include "Player.h"
 #include "Npc.h"
+#include "Orc.h"
 #include "WorldObject.h"
+#include "WorldDrop.h"
 #include "Room.h"
 #include "Utils.h"
 #include "QuestManager.h"
@@ -143,6 +145,15 @@ int main() {
     startRoom.worldOrigin = { 0.0f, 0.0f };
     corridorRoom.worldOrigin = { startDoorX - corridorDoorX, 128.0f - 512.0f };
 
+    // Ork w pelnej skali 4x czekajacy w korytarzu
+    Orc corridorOrc(
+        "assets/orc_idle.png",
+        "assets/orc_attack.png",
+        { corridorRoom.worldOrigin.x + 540.0f, corridorRoom.worldOrigin.y + 190.0f },
+        4.0f
+    );
+    corridorRoom.objects.push_back(&corridorOrc);
+
     startRoom.doors = {
         { { startDoorX, 128.0f, doorW, 20.0f }, &corridorRoom,
           { 0.0f, 0.0f }, false,
@@ -166,6 +177,9 @@ int main() {
     };
 
     bool debugMode = false;
+    bool orcKilledEventSent = false;
+    std::vector<Character*> enemies = { &corridorOrc };
+    std::vector<WorldDrop*> worldDrops;
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
@@ -181,9 +195,40 @@ int main() {
             allColliders.insert(allColliders.end(), roomCols.begin(), roomCols.end());
         }
 
-        // Ruch gracza zablokowany podczas aktywnego dialogu
+        Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+
+        // Ruch, atak w strone kursora i AI wroga dzialaja tylko poza dialogiem
         if (!dialogueManager.IsActive()) {
-            player.Update(dt, allColliders);
+            player.Update(dt, allColliders, enemies, mouseWorldPos);
+            corridorOrc.UpdateAI(dt, player, allColliders);
+        }
+
+        // Po zabiciu orka zaliczamy etap questa i upuszczamy klucz + zloto
+        if (corridorOrc.IsDead() && !orcKilledEventSent) {
+            orcKilledEventSent = true;
+            questManager.TriggerEvent("kill_orc", player);
+
+            Item corridorKey;
+            corridorKey.id = "corridor_key";
+            corridorKey.name = "Zardzewialy Klucz";
+            corridorKey.type = ItemType::Quest;
+            corridorKey.isStackable = false;
+
+            Rectangle orcCol = corridorOrc.GetCollider();
+            WorldDrop* keyDrop = new WorldDrop(
+                { orcCol.x, orcCol.y - 12.0f },
+                corridorKey,
+                15,
+                "assets/key.png"
+            );
+            worldDrops.push_back(keyDrop);
+            corridorRoom.objects.push_back(keyDrop);
+        }
+
+        // Szybki reset po smierci gracza pod klawiszem R
+        if (player.IsDead() && IsKeyPressed(KEY_R)) {
+            player.ResetHealth();
+            player.position = { 110.0f, 200.0f };
         }
 
         questManager.Update(dt);
@@ -192,8 +237,8 @@ int main() {
 
         Rectangle playerCollider = player.GetCollider();
 
-        // Otwieranie drzwi tylko poza dialogiem
-        if (!dialogueManager.IsActive()) {
+        // Otwieranie drzwi (z uwzglednieniem klucza)
+        if (!dialogueManager.IsActive() && !player.IsDead()) {
             for (Room* room : worldRooms) {
                 for (Door& door : room->doors) {
                     Rectangle worldTrigger = {
@@ -204,13 +249,29 @@ int main() {
                     };
 
                     if (door.state == DoorState::Closed &&
-                        !door.requireKey &&
                         IsKeyPressed(KEY_E) &&
                         CheckCollisionRecs(playerCollider, worldTrigger)) {
-                        door.state = DoorState::Open;
+                        if (!door.requireKey || player.inventory.HasItem("corridor_key")) {
+                            door.state = DoorState::Open;
+                        }
                     }
                 }
             }
+        }
+
+        // Podnoszenie dropow z ziemi
+        WorldDrop* nearbyDrop = nullptr;
+        for (WorldDrop* drop : worldDrops) {
+            if (drop->active && CheckCollisionRecs(playerCollider, drop->GetPickupZone())) {
+                nearbyDrop = drop;
+                break;
+            }
+        }
+
+        if (!dialogueManager.IsActive() && !player.IsDead() && nearbyDrop && IsKeyPressed(KEY_E)) {
+            nearbyDrop->active = false;
+            player.inventory.AddItem(nearbyDrop->item);
+            player.coinCount += nearbyDrop->goldAmount;
         }
 
         Vector2 pCenter = { playerCollider.x + playerCollider.width * 0.5f, playerCollider.y + playerCollider.height * 0.5f };
@@ -228,6 +289,7 @@ int main() {
 
         // Podnoszenie amuletu ze stolu
         bool canInteract = !dialogueManager.IsActive() &&
+            !player.IsDead() &&
             (currentRoom == &startRoom) &&
             necklace.active &&
             CheckCollisionRecs(player.GetCollider(), interactZone);
@@ -253,6 +315,7 @@ int main() {
         villagerTalkZone.height += 48.0f;
 
         const bool canTalkToVillager = !dialogueManager.IsActive() &&
+            !player.IsDead() &&
             (currentRoom == &startRoom) &&
             CheckCollisionRecs(player.GetCollider(), villagerTalkZone);
 
@@ -375,7 +438,7 @@ int main() {
         Rectangle pCol = player.GetCollider();
         DrawEllipse((int)(pCol.x + pCol.width * 0.5f), (int)(pCol.y + pCol.height - 2.0f), 18, 7, Fade(BLACK, 0.35f));
 
-        // 3. Postac, NPC i meble (Y-Sort + nakladka sciany startRoom)
+        // 3. Postac, NPC, przeciwnicy, dropy i meble (Y-Sort + nakladka sciany startRoom)
         auto drawStartRoomWallOverlay = [&]() {
             const float startW = startRoom.GetWidth(TILE_SIZE);
             const float backH = startRoom.backWall.height * scale;
@@ -483,20 +546,53 @@ int main() {
             for (const Entity* e : renderList) {
                 if (e->hasCollision) DrawRectangleLinesEx(e->GetCollider(), 2.0f, RED);
             }
+            if (player.IsAttackHitboxActive()) {
+                DrawRectangleLinesEx(player.GetAttackHitbox(), 2.0f, SKYBLUE);
+            }
+            if (!corridorOrc.IsDead()) {
+                Rectangle oc = corridorOrc.GetCollider();
+                DrawCircleLines((int)(oc.x + oc.width * 0.5f), (int)(oc.y + oc.height * 0.5f), corridorOrc.GetAggroRange(), YELLOW);
+                if (corridorOrc.IsAttackHitboxActive()) {
+                    DrawRectangleLinesEx(corridorOrc.GetAttackHitbox(), 2.0f, ORANGE);
+                }
+            }
         }
 
         EndMode2D();
 
-        // 6. UI (prompt interakcji, HUD zadan oraz kinowe dialogi)
+        // 6. UI (prompty interakcji, pasek HP, HUD zadan, dialogi i ekran porazki)
         if (canTalkToVillager) {
             dialogueManager.DrawPrompt("E: Porozmawiaj z mieszkancem", DialogueIcon::Talk);
+        }
+        else if (nearbyDrop) {
+            dialogueManager.DrawPrompt(
+                TextFormat("E: Podnies (%s + %d zlota)", nearbyDrop->item.name.c_str(), nearbyDrop->goldAmount),
+                DialogueIcon::Quest
+            );
         }
 
         if (!dialogueManager.IsActive()) {
             questManager.drawHUD();
+
+            // Pasek HP gracza w lewym gornym rogu
+            int barX = 24, barY = 24, barW = 240, barH = 22;
+            float hpRatio = (float)player.GetHp() / (float)player.GetMaxHp();
+
+            DrawRectangle(barX - 4, barY - 4, barW + 8, barH + 8, Color{ 16, 18, 24, 210 });
+            DrawRectangleLinesEx({ (float)(barX - 4), (float)(barY - 4), (float)(barW + 8), (float)(barH + 8) }, 2.0f, Color{ 217, 155, 38, 220 });
+            DrawRectangle(barX, barY, (int)(barW * hpRatio), barH, Color{ 184, 50, 50, 255 });
+            DrawText(TextFormat("HP: %d / %d", player.GetHp(), player.GetMaxHp()), barX + 10, barY + 3, 16, Color{ 232, 226, 213, 255 });
         }
 
         dialogueManager.Draw();
+
+        if (player.IsDead()) {
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.72f));
+            const char* deadText = "POLEGLES W WALCE";
+            const char* retryText = "Wcisnij [R], aby sprobowac ponownie";
+            DrawText(deadText, (GetScreenWidth() - MeasureText(deadText, 44)) / 2, GetScreenHeight() / 2 - 40, 44, Color{ 184, 50, 50, 255 });
+            DrawText(retryText, (GetScreenWidth() - MeasureText(retryText, 22)) / 2, GetScreenHeight() / 2 + 20, 22, Color{ 232, 226, 213, 255 });
+        }
 
         EndDrawing();
     }
@@ -509,6 +605,9 @@ int main() {
     player.Unload();
     startRoom.Unload();
     corridorRoom.Unload();
+    for (WorldDrop* drop : worldDrops) {
+        delete drop;
+    }
     UnloadTexture(woodTile);
     UnloadTexture(stoneTile);
     UnloadTexture(sideWall);
