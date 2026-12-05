@@ -35,6 +35,19 @@ void Orc::TakeDamage(int amount) {
     }
 }
 
+void Orc::Reset() {
+    position = spawnPos;
+    ResetHealth();
+    active = true;
+    hasCollision = true;
+    dir = 0;
+    currentFrame = 0;
+    animTimer = 0.0f;
+    deathTimer = 0.0f;
+    attackCooldown = 0.0f;
+    hasDealtDamageThisSwing = false;
+}
+
 Rectangle Orc::GetCollider() const {
     return {
         position.x + width * 0.36f,

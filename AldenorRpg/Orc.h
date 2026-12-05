@@ -14,6 +14,7 @@ public:
 
     void TakeDamage(int amount) override;
     void UpdateAI(float dt, Player& player, const std::vector<Rectangle>& colliders);
+    void Reset();
     void Draw() const override;
     Rectangle GetCollider() const override;
     float GetSortY() const override;

@@ -43,6 +43,22 @@ Rectangle Player::GetCollider() const {
     return { position.x + width * 0.28f, position.y + height - 22.0f, width * 0.44f, 22.0f };
 }
 
+void Player::Reset(Vector2 startPos) {
+    position = startPos;
+    ResetHealth();
+    inventory = Inventory{};
+    coinCount = 0;
+    xp = 0;
+    currentColumn = 0;
+    dir = 2;
+    frameCounter = 0.0f;
+    attackFrame = 0;
+    attackTimer = 0.0f;
+    attackCooldown = 0.0f;
+    attackAngle = 90.0f;
+    hitThisSwing.clear();
+}
+
 Vector2 Player::GetSlashOrigin() const {
     Rectangle col = GetCollider();
     return { col.x + col.width * 0.5f, col.y - 40.0f };

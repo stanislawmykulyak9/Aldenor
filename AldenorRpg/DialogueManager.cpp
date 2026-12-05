@@ -1,4 +1,5 @@
 #include "DialogueManager.h"
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -7,10 +8,19 @@ void DialogueManager::AddDialogue(const DialogueTree& tree) {
 }
 
 void DialogueManager::Clear() {
-    dialogues.clear();
     activeTree = nullptr;
+    dialogues.clear();
+    visitedStartNodes.clear();
+    knownChoices.clear();
     active = false;
+    justStarted = false;
     currentNodeId = -1;
+    state = State::Speaking;
+    visibleChoiceIndices.clear();
+    selectedChoice = 0;
+    visibleChars = 0.0f;
+    letterboxProgress = 0.0f;
+    focusPoint = { 0.0f, 0.0f };
 }
 
 void DialogueManager::LoadAssets(const char* iconsPath) {
@@ -48,6 +58,11 @@ void DialogueManager::StartDialogue(
         }
     }
 
+    auto& visitedNodes = visitedStartNodes[dialogueId];
+    if (std::find(visitedNodes.begin(), visitedNodes.end(), startNode) == visitedNodes.end()) {
+        visitedNodes.push_back(startNode);
+    }
+
     focusPoint = {
         roundf((playerPos.x + npcPos.x) * 0.5f + 32.0f),
         roundf((playerPos.y + npcPos.y) * 0.5f + 65.0f)
@@ -69,6 +84,14 @@ void DialogueManager::EnterNode(int nodeId, const Player& player, const QuestMan
     visibleChars = 0.0f;
     selectedChoice = 0;
 
+    auto& knownChoicesForNode = knownChoices[activeTree->id][nodeId];
+    for (int i = 0; i < (int)node->choices.size(); ++i) {
+        if (CheckCondition(node->choices[i].condition, player, qm) &&
+            std::find(knownChoicesForNode.begin(), knownChoicesForNode.end(), i) == knownChoicesForNode.end()) {
+            knownChoicesForNode.push_back(i);
+        }
+    }
+
     // Jesli wezel nie ma tekstu, ale ma wybory, od razu otwieramy liste opcji
     if (node->text.empty() && !node->choices.empty()) {
         BuildVisibleChoices(*node, player, qm);
@@ -86,7 +109,12 @@ void DialogueManager::EnterNode(int nodeId, const Player& player, const QuestMan
 void DialogueManager::BuildVisibleChoices(const DialogueNode& node, const Player& player, const QuestManager& qm) {
     visibleChoiceIndices.clear();
     for (int i = 0; i < (int)node.choices.size(); ++i) {
-        if (CheckCondition(node.choices[i].condition, player, qm)) {
+        const DialogueChoice& choice = node.choices[i];
+        const bool alreadyShown = choice.hideWhenVisited &&
+            !choice.action.setFlag.empty() &&
+            qm.HasFlag(choice.action.setFlag);
+        if (!alreadyShown && (!choice.hideWhenVisited || !choice.visited) &&
+            CheckCondition(choice.condition, player, qm)) {
             visibleChoiceIndices.push_back(i);
         }
     }
@@ -108,6 +136,11 @@ void DialogueManager::Update(float dt, Player& player, QuestManager& questManage
 
     if (justStarted) {
         justStarted = false;
+        return;
+    }
+
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        EndDialogue();
         return;
     }
 
@@ -161,8 +194,8 @@ void DialogueManager::Update(float dt, Player& player, QuestManager& questManage
 
         if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
             int realIndex = visibleChoiceIndices[selectedChoice];
-            DialogueChoice& chosen = node->choices[realIndex];
-            chosen.visited = true;
+            DialogueChoice chosen = node->choices[realIndex];
+            node->choices[realIndex].visited = true;
 
             // Wykonanie akcji przypisanych do opcji
             if (!chosen.action.setFlag.empty()) {
@@ -200,22 +233,115 @@ void DialogueManager::ApplyCamera(Camera2D& camera, Vector2 defaultTarget, float
     }
 }
 
-void DialogueManager::  DrawPrompt(const std::string& promptText, DialogueIcon icon) const {
-    if (active) return;
-
+void DialogueManager::DrawPromptLayout(
+    const std::string& promptText,
+    Vector2 screenPosition,
+    bool isNew,
+    int& outIconX,
+    int& outIconY,
+    float& outScale,
+    Color& outTint
+) const {
     const int fontSize = 20;
-    const float scale = 4.0f;
+    const float scale = 3.0f;
+    const int keySize = 38;
     const int iconSize = (int)(ICON_FRAME_SIZE * scale);
     const int textW = MeasureText(promptText.c_str(), fontSize);
-    const int contentW = iconSize + 10 + textW;
-    const int x = (GetScreenWidth() - contentW) / 2;
-    const int y = GetScreenHeight() - 64;
+    const int contentW = keySize + 8 + iconSize + 10 + textW;
+    const int x = std::clamp((int)(screenPosition.x - contentW * 0.5f), 12, GetScreenWidth() - contentW - 40);
+    const int y = std::clamp((int)(screenPosition.y - 64.0f), 12, GetScreenHeight() - 68);
 
     DrawRectangle(x - 14, y, contentW + 28, 56, Color{ 12, 14, 18, 215 });
-    DrawRectangleLinesEx({ (float)(x - 14), (float)y, (float)(contentW + 28), 56.0f }, 1.0f, Color{ 217, 155, 38, 120 });
+    DrawRectangleLinesEx(
+        { (float)(x - 14), (float)y, (float)(contentW + 28), 56.0f },
+        1.0f,
+        isNew ? Color{ 217, 155, 38, 120 } : Color{ 95, 98, 105, 150 }
+    );
 
-    DrawIcon(icon, (float)x, (float)y + 6.0f, scale, WHITE);
-    DrawText(promptText.c_str(), x + iconSize + 10, y + 18, fontSize, Color{ 232, 226, 213, 255 });
+    const int keyX = x;
+    const int keyY = y + 9;
+    const Color keyBorder = isNew ? Color{ 217, 155, 38, 220 } : Color{ 105, 108, 116, 200 };
+    const Color keyFace = isNew ? Color{ 43, 46, 53, 255 } : Color{ 34, 36, 41, 255 };
+    const Color keyText = isNew ? Color{ 245, 201, 76, 255 } : Color{ 150, 152, 158, 255 };
+    const Color contentTint = isNew ? WHITE : Color{ 145, 148, 155, 255 };
+    const Color textTint = isNew ? Color{ 232, 226, 213, 255 } : Color{ 150, 152, 158, 255 };
+    DrawRectangle(keyX, keyY + 2, keySize, keySize, Color{ 5, 6, 9, 255 });
+    DrawRectangle(keyX, keyY, keySize, keySize, keyFace);
+    DrawRectangleLinesEx({ (float)keyX, (float)keyY, (float)keySize, (float)keySize }, 2.0f, keyBorder);
+    DrawText("E", keyX + 12, keyY + 7, 24, keyText);
+
+    DrawText(promptText.c_str(), x + keySize + 8 + iconSize + 10, y + 18, fontSize, textTint);
+
+    outIconX = x + keySize + 8;
+    outIconY = y + 11;
+    outScale = scale;
+    outTint = contentTint;
+}
+
+void DialogueManager::DrawPrompt(const std::string& promptText, Vector2 screenPosition, DialogueIcon icon, bool isNew) const {
+    if (active) return;
+
+    int iconX = 0, iconY = 0;
+    float scale = 3.0f;
+    Color contentTint = WHITE;
+    DrawPromptLayout(promptText, screenPosition, isNew, iconX, iconY, scale, contentTint);
+    DrawIcon(icon, (float)iconX, (float)iconY, scale, contentTint);
+}
+
+void DialogueManager::DrawPrompt(const std::string& promptText, Vector2 screenPosition, Texture2D customIcon, bool isNew) const {
+    if (active) return;
+
+    int iconX = 0, iconY = 0;
+    float scale = 3.0f;
+    Color contentTint = WHITE;
+    DrawPromptLayout(promptText, screenPosition, isNew, iconX, iconY, scale, contentTint);
+
+    if (customIcon.id > 0) {
+        float dstSize = ICON_FRAME_SIZE * scale;
+        Rectangle src = { 0.0f, 0.0f, (float)customIcon.width, (float)customIcon.height };
+        Rectangle dst = { (float)iconX, (float)iconY, dstSize, dstSize };
+        DrawTexturePro(customIcon, src, dst, { 0.0f, 0.0f }, 0.0f, contentTint);
+    }
+}
+
+bool DialogueManager::HasNewDialogue(int dialogueId, const Player& player, const QuestManager& questManager) const {
+    auto it = dialogues.find(dialogueId);
+    if (it == dialogues.end()) return false;
+
+    const DialogueTree& tree = it->second;
+    int startNode = tree.defaultStartNodeId;
+    for (const ConditionalStart& conditionalStart : tree.conditionalStarts) {
+        if (CheckCondition(conditionalStart.condition, player, questManager)) {
+            startNode = conditionalStart.startNodeId;
+            break;
+        }
+    }
+
+    auto visitedIt = visitedStartNodes.find(dialogueId);
+    if (visitedIt == visitedStartNodes.end() ||
+        std::find(visitedIt->second.begin(), visitedIt->second.end(), startNode) == visitedIt->second.end()) {
+        return true;
+    }
+
+    const DialogueNode* node = FindNode(&tree, startNode);
+    if (!node) return false;
+
+    auto knownDialogueIt = knownChoices.find(dialogueId);
+    if (knownDialogueIt == knownChoices.end()) return true;
+
+    for (const auto& [nodeId, knownChoiceIndices] : knownDialogueIt->second) {
+        const DialogueNode* knownNode = FindNode(&tree, nodeId);
+        if (!knownNode) continue;
+
+        for (int i = 0; i < (int)knownNode->choices.size(); ++i) {
+            if (CheckCondition(knownNode->choices[i].condition, player, questManager) &&
+                std::find(knownChoiceIndices.begin(), knownChoiceIndices.end(), i) == knownChoiceIndices.end()) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 void DialogueManager::Draw() const {
@@ -312,6 +438,9 @@ bool DialogueManager::CheckCondition(const DialogueCondition& cond, const Player
         return false;
     }
     if (!cond.requiredItemId.empty() && !player.inventory.HasItem(cond.requiredItemId)) {
+        return false;
+    }
+    if (!cond.forbiddenFlag.empty() && qm.HasFlag(cond.forbiddenFlag)) {
         return false;
     }
     return true;

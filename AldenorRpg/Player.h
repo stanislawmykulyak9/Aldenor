@@ -28,6 +28,7 @@ public:
     );
     void Draw() const override;
     void Unload() override;
+    void Reset(Vector2 startPos);
 
     Rectangle GetCollider() const override;
     float GetSortY() const override {

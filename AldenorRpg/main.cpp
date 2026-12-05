@@ -10,12 +10,14 @@
 #include "QuestData.h"
 #include "DialogueManager.h"
 #include "DialogueData.h"
+#include "InventoryUI.h"
 #include <vector>
 #include <algorithm>
 #include <cmath>
 
 int main() {
     InitWindow(1920, 1080, "Aldenor RPG");
+    SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
     InitAudioDevice();
@@ -48,8 +50,11 @@ int main() {
     float doorW = (doorTex.id > 0) ? (doorTex.width * 4.0f) : 96.0f;
     float doorH = (doorTex.id > 0) ? (doorTex.height * 4.0f) : 112.0f;
 
+    Texture2D doorIconTex = LoadTexture("assets/key-icon.png");
+    SetTextureFilter(doorIconTex, TEXTURE_FILTER_POINT);
+
     Player player("assets/spritesheet.png", { 110.0f, 200.0f });
-    Npc villager("assets/bombert.png", { 514.0f, 262.0f }, 96.0f, 144.0f, "Mieszkaniec");
+    Npc villager("assets/bombert.png", { 215.0f, 140.0f }, 96.0f, 144.0f, "Mieszkaniec");
 
     const int tableW = 160;
     const int tableH = 140;
@@ -95,6 +100,11 @@ int main() {
     dialogueManager.LoadAssets("assets/dialogue-icons.png");
     InitDialogues(dialogueManager);
 
+    InventoryUI inventoryUI;
+    inventoryUI.LoadAssets();
+    inventoryUI.LoadIcon("necklace", "assets/necklace.png");
+    inventoryUI.LoadIcon("corridor_key", "assets/key.png");
+
     float startDoorX = 576.0f;
     float corridorDoorX = 64.0f;
 
@@ -134,8 +144,10 @@ int main() {
     corridorRoom.backWall = LoadRepeatingTexture("assets/sciana.png");
     corridorRoom.backWallY = 0.0f;
     float corridorW = corridorRoom.GetWidth(TILE_SIZE);
+    const float corridorExitX = 192.0f;
     corridorRoom.wallColliders = {
-        { 0.0f, 0.0f, corridorW, 128.0f },
+        { 0.0f, 0.0f, corridorExitX, 128.0f },
+        { corridorExitX + doorW, 0.0f, corridorW - (corridorExitX + doorW), 128.0f },
         { 0.0f, 0.0f, (float)sideWallW, 512.0f },
         { corridorW - sideWallW, 0.0f, (float)sideWallW, 512.0f },
         { 0.0f, 512.0f, corridorDoorX, (float)bottomWallH },
@@ -161,32 +173,37 @@ int main() {
     };
 
     corridorRoom.doors = {
-        { { 192.0f, 128.0f, doorW, 20.0f }, nullptr,
+        { { corridorExitX, 128.0f, doorW, 20.0f }, nullptr,
           { 0.0f, 0.0f }, true,
-          { 192.0f, 0.0f, doorW, 128.0f } }
+          { corridorExitX, 0.0f, doorW, 128.0f } }
     };
 
     Room* currentRoom = &startRoom;
     std::vector<Room*> worldRooms = { &corridorRoom, &startRoom };
 
-    Rectangle interactZone = {
-        table.collider.x - 25.0f,
-        table.collider.y - 25.0f,
-        table.collider.width + 50.0f,
-        table.collider.height + 50.0f
-    };
+    constexpr float necklacePickupRange = 144.0f;
 
     bool debugMode = false;
     bool orcKilledEventSent = false;
+    bool demoComplete = false;
+    bool shouldQuit = false;
     std::vector<Character*> enemies = { &corridorOrc };
     std::vector<WorldDrop*> worldDrops;
 
-    while (!WindowShouldClose()) {
+    while (!WindowShouldClose() && !shouldQuit) {
         float dt = GetFrameTime();
-        if (IsKeyPressed(KEY_F1)) debugMode = !debugMode;
+        if (!demoComplete && IsKeyPressed(KEY_F1)) debugMode = !debugMode;
 
-        for (Room* room : worldRooms) {
-            room->Update(dt);
+        if (!demoComplete && !dialogueManager.IsActive() && !player.IsDead() &&
+            (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_TAB))) {
+            inventoryUI.Toggle();
+        }
+        inventoryUI.Update(player);
+
+        if (!demoComplete) {
+            for (Room* room : worldRooms) {
+                room->Update(dt);
+            }
         }
 
         std::vector<Rectangle> allColliders;
@@ -197,14 +214,14 @@ int main() {
 
         Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
 
-        // Ruch, atak w strone kursora i AI wroga dzialaja tylko poza dialogiem
-        if (!dialogueManager.IsActive()) {
+        // Ruch, atak w strone kursora i AI wroga dzialaja tylko poza dialogiem i ekwipunkiem
+        if (!demoComplete && !dialogueManager.IsActive() && !inventoryUI.IsOpen()) {
             player.Update(dt, allColliders, enemies, mouseWorldPos);
             corridorOrc.UpdateAI(dt, player, allColliders);
         }
 
         // Po zabiciu orka zaliczamy etap questa i upuszczamy klucz + zloto
-        if (corridorOrc.IsDead() && !orcKilledEventSent) {
+        if (!demoComplete && corridorOrc.IsDead() && !orcKilledEventSent) {
             orcKilledEventSent = true;
             questManager.TriggerEvent("kill_orc", player);
 
@@ -213,6 +230,7 @@ int main() {
             corridorKey.name = "Zardzewialy Klucz";
             corridorKey.type = ItemType::Quest;
             corridorKey.isStackable = false;
+            corridorKey.iconPath = "assets/key.png";
 
             Rectangle orcCol = corridorOrc.GetCollider();
             WorldDrop* keyDrop = new WorldDrop(
@@ -225,12 +243,6 @@ int main() {
             corridorRoom.objects.push_back(keyDrop);
         }
 
-        // Szybki reset po smierci gracza pod klawiszem R
-        if (player.IsDead() && IsKeyPressed(KEY_R)) {
-            player.ResetHealth();
-            player.position = { 110.0f, 200.0f };
-        }
-
         questManager.Update(dt);
         dialogueManager.Update(dt, player, questManager);
         UpdateMusicStream(backgroundMusic);
@@ -238,7 +250,10 @@ int main() {
         Rectangle playerCollider = player.GetCollider();
 
         // Otwieranie drzwi (z uwzglednieniem klucza)
-        if (!dialogueManager.IsActive() && !player.IsDead()) {
+        const Door* nearbyDoor = nullptr;
+        const Room* nearbyDoorRoom = nullptr;
+
+        if (!demoComplete && !dialogueManager.IsActive() && !inventoryUI.IsOpen() && !player.IsDead()) {
             for (Room* room : worldRooms) {
                 for (Door& door : room->doors) {
                     Rectangle worldTrigger = {
@@ -249,10 +264,13 @@ int main() {
                     };
 
                     if (door.state == DoorState::Closed &&
-                        IsKeyPressed(KEY_E) &&
                         CheckCollisionRecs(playerCollider, worldTrigger)) {
-                        if (!door.requireKey || player.inventory.HasItem("corridor_key")) {
+                        nearbyDoor = &door;
+                        nearbyDoorRoom = room;
+
+                        if (IsKeyPressed(KEY_E) && (!door.requireKey || player.inventory.HasItem("corridor_key"))) {
                             door.state = DoorState::Open;
+                            nearbyDoor = nullptr;
                         }
                     }
                 }
@@ -268,7 +286,7 @@ int main() {
             }
         }
 
-        if (!dialogueManager.IsActive() && !player.IsDead() && nearbyDrop && IsKeyPressed(KEY_E)) {
+        if (!demoComplete && !dialogueManager.IsActive() && !inventoryUI.IsOpen() && !player.IsDead() && nearbyDrop && IsKeyPressed(KEY_E)) {
             nearbyDrop->active = false;
             player.inventory.AddItem(nearbyDrop->item);
             player.coinCount += nearbyDrop->goldAmount;
@@ -283,16 +301,41 @@ int main() {
             }
         }
 
+        const Door& demoExitDoor = corridorRoom.doors.front();
+        const float demoExitMinX = corridorRoom.worldOrigin.x + demoExitDoor.opening.x;
+        const float demoExitMaxX = demoExitMinX + demoExitDoor.opening.width;
+        if (!demoComplete && demoExitDoor.state == DoorState::Open &&
+            pCenter.y < corridorRoom.worldOrigin.y &&
+            pCenter.x >= demoExitMinX && pCenter.x <= demoExitMaxX) {
+            demoComplete = true;
+        }
+
         // Kinowa kamera (zblizenie podczas rozmowy, powrot do gracza po zakonczeniu)
         Vector2 defaultCamTarget = { roundf(player.position.x + 20.0f), roundf(player.position.y + 20.0f) };
         dialogueManager.ApplyCamera(camera, defaultCamTarget, dt);
 
         // Podnoszenie amuletu ze stolu
-        bool canInteract = !dialogueManager.IsActive() &&
+        const Rectangle necklaceBounds = {
+            necklace.position.x,
+            necklace.position.y,
+            static_cast<float>(necklace.width),
+            static_cast<float>(necklace.height)
+        };
+        const float playerCenterX = playerCollider.x + playerCollider.width * 0.5f;
+        const float playerCenterY = playerCollider.y + playerCollider.height * 0.5f;
+        const float closestNecklaceX = std::clamp(playerCenterX, necklaceBounds.x, necklaceBounds.x + necklaceBounds.width);
+        const float closestNecklaceY = std::clamp(playerCenterY, necklaceBounds.y, necklaceBounds.y + necklaceBounds.height);
+        const float distanceX = playerCenterX - closestNecklaceX;
+        const float distanceY = playerCenterY - closestNecklaceY;
+        const bool inNecklacePickupRange = distanceX * distanceX + distanceY * distanceY <= necklacePickupRange * necklacePickupRange;
+
+        bool canInteract = !demoComplete &&
+            !dialogueManager.IsActive() &&
+            !inventoryUI.IsOpen() &&
             !player.IsDead() &&
             (currentRoom == &startRoom) &&
             necklace.active &&
-            CheckCollisionRecs(player.GetCollider(), interactZone);
+            inNecklacePickupRange;
 
         if (canInteract && IsKeyPressed(KEY_E)) {
             necklace.active = false;
@@ -302,6 +345,7 @@ int main() {
             amulet.name = "Amulet";
             amulet.type = ItemType::Quest;
             amulet.isStackable = false;
+            amulet.iconPath = "assets/necklace.png";
             player.inventory.AddItem(amulet);
 
             questManager.TriggerEvent("pickup_necklace", player);
@@ -314,7 +358,9 @@ int main() {
         villagerTalkZone.width += 48.0f;
         villagerTalkZone.height += 48.0f;
 
-        const bool canTalkToVillager = !dialogueManager.IsActive() &&
+        const bool canTalkToVillager = !demoComplete &&
+            !dialogueManager.IsActive() &&
+            !inventoryUI.IsOpen() &&
             !player.IsDead() &&
             (currentRoom == &startRoom) &&
             CheckCollisionRecs(player.GetCollider(), villagerTalkZone);
@@ -361,7 +407,7 @@ int main() {
 
             const Door* northPassage = nullptr;
             for (const Door& door : room->doors) {
-                if (door.side == DoorSide::North && door.targetRoom != nullptr) {
+                if (door.side == DoorSide::North && door.opening.width > 0.0f && door.opening.height > 0.0f) {
                     northPassage = &door;
                     break;
                 }
@@ -380,6 +426,20 @@ int main() {
                     if (rightW > 0.0f) {
                         DrawTexturePro(room->backWall, { rightX / scale, 0.0f, rightW / scale, (float)room->backWall.height },
                             { originX + rightX, wallY, rightW, backH }, { 0.0f, 0.0f }, 0.0f, WHITE);
+                    }
+
+                    const float doorTopY = northPassage->trigger.y - doorH;
+                    const float headerH = doorTopY - northPassage->opening.y;
+                    if (headerH > 0.0f) {
+                        DrawTexturePro(
+                            room->backWall,
+                            { northPassage->opening.x / scale, 0.0f,
+                              northPassage->opening.width / scale, headerH / scale },
+                            { originX + northPassage->opening.x,
+                              wallY + northPassage->opening.y,
+                              northPassage->opening.width, headerH },
+                            { 0.0f, 0.0f }, 0.0f, WHITE
+                        );
                     }
                 }
                 else {
@@ -560,18 +620,56 @@ int main() {
 
         EndMode2D();
 
-        // 6. UI (prompty interakcji, pasek HP, HUD zadan, dialogi i ekran porazki)
-        if (canTalkToVillager) {
-            dialogueManager.DrawPrompt("E: Porozmawiaj z mieszkancem", DialogueIcon::Talk);
-        }
-        else if (nearbyDrop) {
+        // 6. UI (prompty interakcji, pasek HP, HUD zadan, dialogi, ekwipunek i ekran porazki)
+        if (!demoComplete && canTalkToVillager) {
+            Vector2 promptPosition = GetWorldToScreen2D(
+                { villager.position.x + 48.0f, villager.position.y },
+                camera
+            );
             dialogueManager.DrawPrompt(
-                TextFormat("E: Podnies (%s + %d zlota)", nearbyDrop->item.name.c_str(), nearbyDrop->goldAmount),
+                "Porozmawiaj z mieszkancem",
+                promptPosition,
+                DialogueIcon::Talk,
+                dialogueManager.HasNewDialogue(1, player, questManager)
+            );
+        }
+        else if (!demoComplete && canInteract) {
+            Vector2 promptPosition = GetWorldToScreen2D(
+                { necklace.position.x + necklace.width * 0.5f, necklace.position.y },
+                camera
+            );
+            dialogueManager.DrawPrompt("Podnies amulet", promptPosition, DialogueIcon::Quest);
+        }
+        else if (!demoComplete && nearbyDrop) {
+            Vector2 promptPosition = GetWorldToScreen2D(
+                { nearbyDrop->position.x + nearbyDrop->size * 0.5f, nearbyDrop->position.y },
+                camera
+            );
+            dialogueManager.DrawPrompt(
+                TextFormat("Podnies (%s + %d zlota)", nearbyDrop->item.name.c_str(), nearbyDrop->goldAmount),
+                promptPosition,
                 DialogueIcon::Quest
             );
         }
+        else if (!demoComplete && nearbyDoor && nearbyDoorRoom) {
+            Vector2 promptPosition = GetWorldToScreen2D(
+                {
+                    nearbyDoorRoom->worldOrigin.x + nearbyDoor->trigger.x + nearbyDoor->trigger.width * 0.5f,
+                    nearbyDoorRoom->worldOrigin.y + nearbyDoor->trigger.y - doorH
+                },
+                camera
+            );
 
-        if (!dialogueManager.IsActive()) {
+            bool canOpenDoor = !nearbyDoor->requireKey || player.inventory.HasItem("corridor_key");
+            if (canOpenDoor) {
+                dialogueManager.DrawPrompt("Otworz drzwi", promptPosition, doorIconTex, true);
+            }
+            else {
+                dialogueManager.DrawPrompt("Wymagany klucz", promptPosition, doorIconTex, false);
+            }
+        }
+
+        if (!demoComplete && !dialogueManager.IsActive()) {
             questManager.drawHUD();
 
             // Pasek HP gracza w lewym gornym rogu
@@ -582,16 +680,47 @@ int main() {
             DrawRectangleLinesEx({ (float)(barX - 4), (float)(barY - 4), (float)(barW + 8), (float)(barH + 8) }, 2.0f, Color{ 217, 155, 38, 220 });
             DrawRectangle(barX, barY, (int)(barW * hpRatio), barH, Color{ 184, 50, 50, 255 });
             DrawText(TextFormat("HP: %d / %d", player.GetHp(), player.GetMaxHp()), barX + 10, barY + 3, 16, Color{ 232, 226, 213, 255 });
+            DrawText("[I] Ekwipunek", barX, barY + barH + 10, 16, Color{ 205, 200, 190, 220 });
         }
 
         dialogueManager.Draw();
+        inventoryUI.Draw(player);
 
         if (player.IsDead()) {
             DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.72f));
             const char* deadText = "POLEGLES W WALCE";
-            const char* retryText = "Wcisnij [R], aby sprobowac ponownie";
-            DrawText(deadText, (GetScreenWidth() - MeasureText(deadText, 44)) / 2, GetScreenHeight() / 2 - 40, 44, Color{ 184, 50, 50, 255 });
-            DrawText(retryText, (GetScreenWidth() - MeasureText(retryText, 22)) / 2, GetScreenHeight() / 2 + 20, 22, Color{ 232, 226, 213, 255 });
+            DrawText(deadText, (GetScreenWidth() - MeasureText(deadText, 44)) / 2, GetScreenHeight() / 2 - 22, 44, Color{ 184, 50, 50, 255 });
+        }
+
+        if (demoComplete) {
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.88f));
+            const char* completeText = "DEMO UKONCZONE";
+            DrawText(completeText, (GetScreenWidth() - MeasureText(completeText, 44)) / 2,
+                GetScreenHeight() / 2 - 22, 44, Color{ 217, 155, 38, 255 });
+        }
+
+        // Przycisk zamkniecia gry [X] w prawym gornym rogu ekranu
+        const float exitScale = 3.0f;
+        const float exitIconSize = 11.0f * exitScale;
+        const Rectangle exitBtnRect = {
+            (float)GetScreenWidth() - exitIconSize - 20.0f,
+            16.0f,
+            exitIconSize,
+            exitIconSize
+        };
+        const Rectangle exitHitRect = {
+            exitBtnRect.x - 5.0f,
+            exitBtnRect.y - 5.0f,
+            exitBtnRect.width + 10.0f,
+            exitBtnRect.height + 10.0f
+        };
+        const bool exitHovered = CheckCollisionPointRec(GetMousePosition(), exitHitRect);
+        DrawRectangleRec(exitHitRect, exitHovered ? Color{ 43, 46, 53, 235 } : Color{ 16, 18, 24, 200 });
+        DrawRectangleLinesEx(exitHitRect, 1.5f, exitHovered ? Color{ 217, 155, 38, 220 } : Color{ 95, 98, 105, 160 });
+        dialogueManager.DrawIcon(DialogueIcon::Exit, exitBtnRect.x, exitBtnRect.y, exitScale, exitHovered ? WHITE : Color{ 225, 225, 225, 235 });
+
+        if (exitHovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            shouldQuit = true;
         }
 
         EndDrawing();
@@ -601,6 +730,7 @@ int main() {
     UnloadMusicStream(backgroundMusic);
     CloseAudioDevice();
 
+    inventoryUI.Unload();
     dialogueManager.Unload();
     player.Unload();
     startRoom.Unload();
@@ -613,6 +743,7 @@ int main() {
     UnloadTexture(sideWall);
     UnloadTexture(topWall);
     UnloadTexture(doorTex);
+    UnloadTexture(doorIconTex);
     CloseWindow();
     return 0;
 }

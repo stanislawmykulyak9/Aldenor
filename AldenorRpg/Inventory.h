@@ -18,6 +18,7 @@ struct Item {
 	bool isStackable = false;
 	bool isEquipped = false;
 	int count = 1;
+	std::string iconPath = "";
 };
 
 struct Inventory {

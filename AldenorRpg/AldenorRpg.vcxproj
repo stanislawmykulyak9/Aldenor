@@ -141,6 +141,7 @@
   <ItemGroup>
     <ClCompile Include="DialogueManager.cpp" />
     <ClCompile Include="Inventory.cpp" />
+    <ClCompile Include="InventoryUI.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Npc.cpp" />
     <ClCompile Include="Orc.cpp" />
@@ -153,6 +154,7 @@
     <ClInclude Include="DialogueData.h" />
     <ClInclude Include="DialogueManager.h" />
     <ClInclude Include="Entity.h" />
+    <ClInclude Include="InventoryUI.h" />
     <ClInclude Include="Npc.h" />
     <ClInclude Include="Orc.h" />
     <ClInclude Include="QuestData.h" />

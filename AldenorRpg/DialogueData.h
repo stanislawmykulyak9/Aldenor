@@ -26,7 +26,8 @@ inline void InitDialogues(DialogueManager& dm) {
             // Opcja pojawia sie tylko po podniesieniu amuletu ze stolu (flaga z Quest 1)
             {
                 "Pokaz znaleziony amulet", 10, DialogueIcon::Quest, true,
-                { -1, QuestState::Active, -1, "has_amulet" }
+                { -1, QuestState::Active, -1, "has_amulet", "", "amulet_shown_to_villager" },
+                { "", -1, "amulet_shown_to_villager" }, false, true
             },
         // Opcja pojawia sie, gdy Quest 2 jeszcze nie wystartowal
         {
@@ -60,7 +61,7 @@ inline void InitDialogues(DialogueManager& dm) {
 // --- Zlecenie na orka (odpala Quest 2 w QuestManagerze) ---
 {
     12, "Arkelas",
-    "Wygladasz na zmartwionego. Cos sie stalo?",
+    "Wygladasz na zmartwionego. Cos sie stalo ??",
     13,{}
 },
 {

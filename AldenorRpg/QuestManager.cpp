@@ -105,9 +105,13 @@ void QuestManager::Update(float dt) {
 void QuestManager::drawHUD() const {
     int panelW = 240;
     int x = GetScreenWidth() - panelW - 16;
-    int y = 16;
+    int y = 68;
+    int activeCount = (int)std::count_if(quests.begin(), quests.end(), [](const Quest& quest) {
+        return quest.state == QuestState::Active;
+    });
+    int panelH = 32 + std::max(1, activeCount) * 44;
 
-    DrawRectangle(x - 10, y - 8, panelW + 10, 90, Fade(BLACK, 0.6f));
+    DrawRectangle(x - 10, y - 8, panelW + 10, panelH, Fade(BLACK, 0.6f));
     DrawText("Aktywne Zadania:", x, y, 18, GOLD);
     y += 24;
 

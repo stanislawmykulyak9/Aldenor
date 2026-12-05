@@ -11,7 +11,7 @@ enum class DialogueIcon {
     Talk = 1,    // Dymek (zwykla rozmowa)
     Trade = 2,   // Sakiewka
     Combat = 3,  // Miecze
-    Exit = 4     // Koniec rozmowy
+    Exit = 4     // Koniec rozmowy / zamkniecie
 };
 
 // Warunki wyswietlenia opcji lub wyboru startowego wezla (tak jak w QuestManagerze)
@@ -21,6 +21,7 @@ struct DialogueCondition {
     int questStageId = -1;          // -1 = dowolny etap
     std::string requiredFlag = "";
     std::string requiredItemId = "";
+    std::string forbiddenFlag = "";
 };
 
 // Akcje odpalane po wybraniu kwestii
@@ -38,6 +39,7 @@ struct DialogueChoice {
     DialogueCondition condition = {};
     DialogueAction action = {};
     bool visited = false;           // Automatycznie szarzeje po kliknieciu
+    bool hideWhenVisited = false;
 };
 
 struct DialogueNode {
@@ -79,11 +81,23 @@ public:
     void Update(float dt, Player& player, QuestManager& questManager);
     void ApplyCamera(Camera2D& camera, Vector2 defaultTarget, float dt) const;
 
-    // Rysuje prompt interakcji na dole ekranu (zastepuje reczny kod z main.cpp)
-    void DrawPrompt(const std::string& promptText, DialogueIcon icon = DialogueIcon::Talk) const;
+    void DrawPrompt(
+        const std::string& promptText,
+        Vector2 screenPosition,
+        DialogueIcon icon = DialogueIcon::Talk,
+        bool isNew = true
+    ) const;
+    void DrawPrompt(
+        const std::string& promptText,
+        Vector2 screenPosition,
+        Texture2D customIcon,
+        bool isNew = true
+    ) const;
+    void DrawIcon(DialogueIcon icon, float x, float y, float scale, Color tint = WHITE) const;
     void Draw() const;
 
     bool IsActive() const { return active; }
+    bool HasNewDialogue(int dialogueId, const Player& player, const QuestManager& questManager) const;
 
 private:
     enum class State {
@@ -94,6 +108,8 @@ private:
     std::unordered_map<int, DialogueTree> dialogues;
     DialogueTree* activeTree = nullptr;
     int currentNodeId = -1;
+    std::unordered_map<int, std::vector<int>> visitedStartNodes;
+    std::unordered_map<int, std::unordered_map<int, std::vector<int>>> knownChoices;
 
     bool active = false;
     bool justStarted = false;
@@ -121,6 +137,14 @@ private:
     void BuildVisibleChoices(const DialogueNode& node, const Player& player, const QuestManager& qm);
     void EndDialogue();
 
-    void DrawIcon(DialogueIcon icon, float x, float y, float scale, Color tint = WHITE) const;
+    void DrawPromptLayout(
+        const std::string& promptText,
+        Vector2 screenPosition,
+        bool isNew,
+        int& outIconX,
+        int& outIconY,
+        float& outScale,
+        Color& outTint
+    ) const;
     void DrawCenteredLines(const std::string& text, int centerX, int startY, int fontSize, Color color) const;
 };

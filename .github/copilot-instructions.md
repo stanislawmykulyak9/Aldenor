@@ -1,5 +1,5 @@
 # Copilot Instructions
-
+ 
 ## General Guidelines
 - Użytkownik chce, żeby przed wprowadzaniem zmian jasno pisać w czacie, co zamierzamy zrobić (zamiast ograniczać opis do panelu planu).
 
@@ -19,3 +19,4 @@
   - Wybory mogą wywoływać QuestManager::TriggerEvent
 - Nie kopiować dosłownie UI/tekstu innych gier.
 - W Aldenor RPG użytkownik chce, by NPC na tym etapie używał jednego statycznego sprite'a 32×48 px zamiast spritesheeta; animacje są poza obecnym zakresem. Proponowana ścieżka assetu to assets/npc-villager.png.
+- Klawisz R ma wykonywać pełny restart całej sesji; przejście przez otwarte drzwi wymagające klucza ma kończyć demo.
